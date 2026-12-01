@@ -403,10 +403,11 @@ input:not([type="button"]):not([type="submit"]), textarea, [contenteditable="tru
    Built by js/timeline.js: a column of years beside the cards that stays put while you scroll.
    The year you're looking at gets the gold dot. On phones it turns into a row of year buttons. */
 .ap-layout { display: grid; grid-template-columns: 6.5rem 1fr; gap: clamp(1.25rem, 3vw, 2.5rem); align-items: start; }
-.year-rail { position: sticky; top: 6rem; }
-.year-rail ol { list-style: none; margin: 0; padding: 0 0 0 1.2rem; position: relative; }
-.year-rail ol::before { content: ""; position: absolute; left: 0.3rem; top: 1rem; bottom: 1rem; width: 1.5px; background: var(--line); }
-.year-rail li { position: relative; }
+/* each year sits level with the first card from that year (js/timeline.js sets its top) */
+.year-rail { position: relative; align-self: stretch; }
+.year-rail ol { list-style: none; margin: 0; padding: 0 0 0 1.2rem; position: relative; height: 100%; }
+.year-rail ol::before { content: ""; position: absolute; left: 0.3rem; top: 1rem; bottom: 0; width: 1.5px; background: linear-gradient(var(--line) 85%, transparent); }
+.year-rail li { position: absolute; left: 1.2rem; right: 0; top: 0; }
 .year-rail a { display: block; padding: 0.5rem 0; color: var(--muted); text-decoration: none; font: 600 1.15rem/1.1 var(--display); transition: color 0.2s, font-size 0.2s; }
 .year-rail a::before {
   content: ""; position: absolute; left: calc(-1.2rem + 0.3rem + 0.75px - 0.35rem); top: 0.78rem;
@@ -422,11 +423,12 @@ input:not([type="button"]):not([type="submit"]), textarea, [contenteditable="tru
 @media (max-width: 54rem) {
   .ap-layout { grid-template-columns: 1fr; }
   .year-rail {
-    top: 3.8rem; z-index: 5; margin: 0 -1.25rem; padding: 0.6rem 1.25rem;
+    position: sticky; align-self: start; top: 3.8rem; z-index: 5; margin: 0 -1.25rem; padding: 0.6rem 1.25rem;
     background: rgba(8, 14, 30, 0.85); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
     border-bottom: 1px solid var(--line);
   }
-  .year-rail ol { display: flex; gap: 0.5rem; padding: 0; overflow-x: auto; scrollbar-width: none; }
+  .year-rail ol { display: flex; gap: 0.5rem; padding: 0; height: auto; overflow-x: auto; scrollbar-width: none; }
+  .year-rail li { position: static; top: auto !important; }
   .year-rail ol::-webkit-scrollbar { display: none; }
   .year-rail ol::before, .year-rail a::before, .year-rail .count { display: none; }
   .year-rail a { padding: 0.4rem 0.9rem; border: 1px solid var(--line); border-radius: 999px; font-size: 1rem; white-space: nowrap; }
