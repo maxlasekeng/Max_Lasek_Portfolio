@@ -1,5 +1,5 @@
 /* Year timeline for the All projects page.
-   Builds a list of years from each card's start date, keeps it beside the cards while you scroll,
+   Builds a list of years from each card's start date, places each year beside the first card from that year,
    highlights the year you're looking at, and jumps to a year when you click it.
    It runs only on the live site, not inside the site editor, so the editor never saves it into the page. */
 (function () {
@@ -55,6 +55,21 @@
   layout.appendChild(nav);
   layout.appendChild(grid);
 
+  /* Line each year up with the top of its first card. Card heights change as photos load and
+     when the window is resized, so this runs again whenever the grid changes size. */
+  var phone = window.matchMedia('(max-width: 54rem)');
+  function place() {
+    if (phone.matches) return;
+    var base = layout.getBoundingClientRect().top;
+    groups.forEach(function (g) {
+      g.link.parentNode.style.top = Math.round(g.first.getBoundingClientRect().top - base) + 'px';
+    });
+  }
+  if (window.ResizeObserver) new ResizeObserver(place).observe(grid);
+  window.addEventListener('load', place);
+  window.addEventListener('resize', place);
+  place();
+
   var current = null;
   function update() {
     var line = window.innerHeight * 0.35, y = cards[0].getAttribute('data-year');
@@ -67,7 +82,7 @@
     groups.forEach(function (g) {
       if (g.year === y) {
         g.link.setAttribute('aria-current', 'true');
-        if (ol.scrollWidth > ol.clientWidth) ol.scrollTo({ left: g.link.parentNode.offsetLeft - 16, behavior: 'smooth' });
+        if (phone.matches && ol.scrollWidth > ol.clientWidth) ol.scrollTo({ left: g.link.parentNode.offsetLeft - 16, behavior: 'smooth' });
       } else g.link.removeAttribute('aria-current');
     });
   }
