@@ -6,7 +6,7 @@
   if (location.protocol === 'about:') return;
   var grid = document.querySelector('.pcard-grid');
   if (!grid) return;
-  var cards = Array.prototype.slice.call(grid.querySelectorAll('article.pcard'));
+  var cards = Array.prototype.slice.call(grid.querySelectorAll('article.pcard:not([hidden])'));
   if (!cards.length) return;
 
   function yearOf(card) {
