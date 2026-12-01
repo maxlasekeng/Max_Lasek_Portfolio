@@ -445,3 +445,10 @@ article.pcard[hidden], article.project[hidden] { display: none !important; }
   .project:nth-child(even of .project:not([hidden])) .project-media { order: 2; }
   @media (max-width: 54rem) { .project:nth-child(even of .project:not([hidden])) .project-media { order: 0; } }
 }
+
+/* ---------- Contact text sits lower, just above the mountains ----------
+   On wider screens the desert photo is pulled up a little further, so the copyright line
+   ends just above the ridge. Phones keep the earlier spacing, which already fits. */
+@media (min-width: 54.0625rem) {
+  .contact::after { margin-top: -21.2vw; }
+}
