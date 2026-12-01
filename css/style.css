@@ -435,3 +435,13 @@ input:not([type="button"]):not([type="submit"]), textarea, [contenteditable="tru
   .year-rail a[aria-current="true"] { font-size: 1rem; color: #f2b90f; border-color: #f2b90f; }
   .pcard { scroll-margin-top: 8rem; }
 }
+
+/* ---------- Hidden projects ----------
+   Projects hidden in the editor never show on the site. The home page's left/right photo
+   pattern skips hidden rows so it still alternates. */
+article.pcard[hidden], article.project[hidden] { display: none !important; }
+@supports selector(:nth-child(1 of .x)) {
+  .project:nth-of-type(even) .project-media { order: 0; }
+  .project:nth-child(even of .project:not([hidden])) .project-media { order: 2; }
+  @media (max-width: 54rem) { .project:nth-child(even of .project:not([hidden])) .project-media { order: 0; } }
+}
