@@ -47,9 +47,10 @@ dialog .nums div{display:grid;gap:.35rem}
 dialog .buttons{display:flex;justify-content:flex-end;gap:.6rem;margin-top:.5rem}
 @media (max-width:32rem){dialog .row,dialog .nums{grid-template-columns:1fr}}
 dialog.crop{width:min(100% - 2rem,64rem)}
-.stage-wrap{text-align:center;margin-top:.75rem}
-.stage{position:relative;display:inline-block;max-width:100%;overflow:hidden;line-height:0;touch-action:none;user-select:none;-webkit-user-select:none}
-.stage img{display:block;max-width:100%;max-height:60vh}
+.stage-wrap{margin-top:.75rem}
+.stage{position:relative;width:100%;height:min(60vh,560px);overflow:hidden;line-height:0;touch-action:none;user-select:none;-webkit-user-select:none;background:#000;border:1px solid var(--line);border-radius:2px}
+.stage img{position:absolute;max-width:none;max-height:none;outline:1px dashed rgba(255,255,255,.35)}
+.crop-row button{padding:.35rem .75rem}
 .cbox{position:absolute;border:2px solid #fff;box-shadow:0 0 0 9999px rgba(0,0,0,.58);cursor:move;touch-action:none}
 .cbox::before,.cbox::after{content:"";position:absolute;inset:33.33% 0;border-top:1px solid rgba(255,255,255,.45);border-bottom:1px solid rgba(255,255,255,.45);pointer-events:none}
 .cbox::after{inset:0 33.33%;border:0;border-left:1px solid rgba(255,255,255,.45);border-right:1px solid rgba(255,255,255,.45)}
@@ -168,8 +169,10 @@ dialog .buttons.left{justify-content:flex-start;flex-wrap:wrap}
       <option value="1:1">Square</option>
       <option value="3:4">3:4 (tall)</option>
     </select>
-    <span class="hint">Drag the box to move it. Drag a corner to resize it.</span>
+    <button type="button" id="cropFit">Fit whole photo</button>
+    <button type="button" id="cropFill">Fill the shape</button>
   </div>
+  <p class="hint" style="margin:.5rem 0 0">Drag the box to move it, or drag a corner to resize it. The box can go past the edges of the photo; anything outside the photo turns black.</p>
   <div class="stage-wrap">
     <div class="stage" id="stage">
       <img id="cropImg" alt="">
@@ -550,7 +553,9 @@ dialog .buttons.left{justify-content:flex-start;flex-wrap:wrap}
 
   /* ---------- Photo menu and cropping ---------- */
   var photoImg = null, crop = null, ratio = null, natW = 0, natH = 0, drag = null, MIN = 30;
-  var cropImg = $('cropImg'), cbox = $('cbox');
+  var cropImg = $('cropImg'), cbox = $('cbox'), stage = $('stage');
+  /* where the photo sits inside the black stage: scale s, position ix/iy, size iw/ih (screen px) */
+  var lay = { s: 1, ix: 0, iy: 0, iw: 0, ih: 0, W: 0, H: 0 }, cropMode = 'fill';
 
   function openPhotoMenu(img) {
     photoImg = img;
@@ -572,11 +577,28 @@ dialog .buttons.left{justify-content:flex-start;flex-wrap:wrap}
     cbox.style.left = crop.x + 'px'; cbox.style.top = crop.y + 'px';
     cbox.style.width = crop.w + 'px'; cbox.style.height = crop.h + 'px';
   }
-  function resetBox() {
+  /* Size the photo so that even the "fit whole photo" box (photo plus black bars) fits on the stage */
+  function layoutStage() {
     ratio = ratioValue();
-    var W = cropImg.clientWidth, H = cropImg.clientHeight, w = W, h = H;
-    if (ratio) { h = w / ratio; if (h > H) { h = H; w = h * ratio; } }
-    crop = { x: (W - w) / 2, y: (H - h) / 2, w: w, h: h };
+    lay.W = stage.clientWidth; lay.H = stage.clientHeight;
+    var fw, fh;
+    if (ratio) { fw = Math.max(natW, natH * ratio); fh = fw / ratio; }
+    else { fw = natW * 1.3; fh = natH * 1.3; }
+    lay.s = Math.min(lay.W * 0.92 / fw, lay.H * 0.92 / fh);
+    lay.iw = natW * lay.s; lay.ih = natH * lay.s;
+    lay.ix = (lay.W - lay.iw) / 2; lay.iy = (lay.H - lay.ih) / 2;
+    cropImg.style.left = lay.ix + 'px'; cropImg.style.top = lay.iy + 'px';
+    cropImg.style.width = lay.iw + 'px'; cropImg.style.height = lay.ih + 'px';
+  }
+  function resetBox(mode) {
+    if (mode) cropMode = mode;
+    layoutStage();
+    var w = lay.iw, h = lay.ih;
+    if (ratio) {
+      if (cropMode === 'fit') { w = Math.max(lay.iw, lay.ih * ratio); h = w / ratio; }   /* whole photo, black bars */
+      else { h = w / ratio; if (h > lay.ih) { h = lay.ih; w = h * ratio; } }              /* fill the shape, no bars */
+    }
+    crop = { x: lay.ix + (lay.iw - w) / 2, y: lay.iy + (lay.ih - h) / 2, w: w, h: h };
     drawBox();
   }
   function openCrop(img) {
@@ -585,12 +607,14 @@ dialog .buttons.left{justify-content:flex-start;flex-wrap:wrap}
     $('cropRatio').value = 'spot';
     cropImg.onload = function () {
       natW = cropImg.naturalWidth; natH = cropImg.naturalHeight;
-      requestAnimationFrame(resetBox);
+      requestAnimationFrame(function () { resetBox('fill'); });
     };
     $('cropDlg').showModal();
     cropImg.src = img.currentSrc || img.src;
   }
-  $('cropRatio').addEventListener('change', resetBox);
+  $('cropRatio').addEventListener('change', function () { resetBox(); });
+  $('cropFit').addEventListener('click', function () { if (natW) resetBox('fit'); });
+  $('cropFill').addEventListener('click', function () { if (natW) resetBox('fill'); });
   window.addEventListener('resize', function () { if ($('cropDlg').open && crop) resetBox(); });
 
   cbox.addEventListener('pointerdown', function (e) {
@@ -600,7 +624,7 @@ dialog .buttons.left{justify-content:flex-start;flex-wrap:wrap}
   });
   cbox.addEventListener('pointermove', function (e) {
     if (!drag) return;
-    var dx = e.clientX - drag.px, dy = e.clientY - drag.py, s = drag.s, W = cropImg.clientWidth, H = cropImg.clientHeight;
+    var dx = e.clientX - drag.px, dy = e.clientY - drag.py, s = drag.s, W = lay.W, H = lay.H;
     if (drag.mode === 'move') {
       crop.x = Math.min(Math.max(0, s.x + dx), W - s.w);
       crop.y = Math.min(Math.max(0, s.y + dy), H - s.h);
@@ -630,15 +654,16 @@ dialog .buttons.left{justify-content:flex-start;flex-wrap:wrap}
   $('cropCancel').addEventListener('click', function () { $('cropDlg').close(); });
   $('cropApply').addEventListener('click', async function () {
     if (!crop || !natW) return;
-    var img = photoImg, k = natW / cropImg.clientWidth;
-    var sx = Math.round(crop.x * k), sy = Math.round(crop.y * k), sw = Math.round(crop.w * k), sh = Math.round(crop.h * k);
+    var img = photoImg, k = 1 / lay.s;
+    /* the box in the photo's own pixels; it may reach past the photo's edges */
+    var sx = (crop.x - lay.ix) * k, sy = (crop.y - lay.iy) * k, sw = crop.w * k, sh = crop.h * k;
     var out = Math.min(1, 2000 / Math.max(sw, sh));
     var c = document.createElement('canvas');
     c.width = Math.max(1, Math.round(sw * out)); c.height = Math.max(1, Math.round(sh * out));
     var ctx = c.getContext('2d');
-    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, c.width, c.height);   /* anything outside the photo is black */
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(cropImg, sx, sy, sw, sh, 0, 0, c.width, c.height);
+    ctx.drawImage(cropImg, -sx * out, -sy * out, natW * out, natH * out);
     var blob;
     try {
       blob = await new Promise(function (res, rej) { c.toBlob(function (b) { if (b) res(b); else rej(new Error('blob')); }, 'image/jpeg', 0.88); });
