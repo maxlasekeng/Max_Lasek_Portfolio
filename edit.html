@@ -34,6 +34,13 @@ iframe{flex:1;width:100%;border:0;background:var(--bg)}
 .setup input{width:100%;padding:.6rem;border:1px solid var(--line);background:var(--bg);border-radius:2px;margin:.35rem 0 1rem}
 .msg{color:var(--muted);min-height:1.5em;margin:.75rem 0 0}
 .msg.err{color:var(--red)}
+.pub{display:inline-flex;align-items:center;gap:.4rem;padding:.3rem .65rem;border-radius:999px;font-weight:600;font-size:.875rem;border:1.5px solid currentColor}
+.pub::before{content:"";width:.55rem;height:.55rem;border-radius:50%;background:currentColor}
+.pub.live{color:var(--green)}
+.pub.hidden-state{color:#b7791f}
+@media (prefers-color-scheme:dark){.pub.hidden-state{color:#f2b90f}}
+.check{display:flex;gap:.5rem;align-items:flex-start;font-weight:400;margin:1rem 0 0}
+.check input{width:auto;margin:.25rem 0 0}
 dialog{border:1.5px solid var(--ink);background:var(--surface);color:var(--ink);padding:1.75rem;width:min(100% - 2rem,38rem);border-radius:2px}
 dialog::backdrop{background:rgba(10,20,40,.55)}
 dialog h2{margin:0 0 .4rem;font-size:1.5rem;line-height:1.15}
@@ -92,6 +99,8 @@ dialog .buttons.left{justify-content:flex-start;flex-wrap:wrap}
   <span class="status" id="status" role="status"></span>
   <button id="newProject">New project</button>
   <button id="resumeBtn">Update resume</button>
+  <span class="pub" id="pubState" hidden></span>
+  <button id="pubBtn" hidden></button>
   <button id="deleteProject" hidden>Delete project</button>
   <button id="discard" disabled>Discard changes</button>
   <button id="save" class="primary" disabled>Save changes</button>
@@ -125,6 +134,7 @@ dialog .buttons.left{justify-content:flex-start;flex-wrap:wrap}
     </fieldset>
     <label for="npPhoto">Cover photo (optional)</label>
     <input id="npPhoto" type="file" accept="image/jpeg,image/png,image/webp">
+    <label class="check"><input type="checkbox" id="npHidden" checked> <span>Keep it hidden from my site until I click <b>Publish to site</b>, so I can finish it first</span></label>
     <p class="msg" id="npMsg" role="status"></p>
     <div class="buttons">
       <button type="button" id="npCancel">Cancel</button>
@@ -213,7 +223,11 @@ dialog .buttons.left{justify-content:flex-start;flex-wrap:wrap}
     'img[data-ed-img]:hover{outline:3px solid #f2b90f;outline-offset:-3px}' +
     'main article.project{position:relative}' +
     '[data-ed-swap]{position:absolute;top:.75rem;right:.75rem;z-index:5;font:600 15px/1 Arial,sans-serif;padding:.6rem .9rem;border:2px solid #f2b90f;border-radius:3px;background:#132238;color:#fff;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.35)}' +
-    '[data-ed-swap]:hover{background:#f2b90f;color:#132238}';
+    '[data-ed-swap]:hover{background:#f2b90f;color:#132238}' +
+    'article.pcard[hidden]{display:flex!important;opacity:.5;outline:2px dashed #f2b90f;outline-offset:4px}' +
+    'article.project[hidden]{display:grid!important;opacity:.5;outline:2px dashed #f2b90f;outline-offset:8px}' +
+    'article[hidden]::after{content:"Hidden from site";position:absolute;top:.6rem;left:.6rem;z-index:4;font:700 13px/1 Arial,sans-serif;padding:.4rem .6rem;border-radius:3px;background:#f2b90f;color:#132238}' +
+    'article.pcard{position:relative}';
 
   var $ = function (id) { return document.getElementById(id); };
   var frame = $('frame'), picker = $('picker'), select = $('page');
@@ -232,6 +246,7 @@ dialog .buttons.left{justify-content:flex-start;flex-wrap:wrap}
     $('swapOk').disabled = busy;
     $('resumeBtn').disabled = busy;
     $('deleteProject').disabled = busy;
+    $('pubBtn').disabled = busy;
   }
   function markDirty() {
     if (busy) return;
@@ -287,6 +302,7 @@ dialog .buttons.left{justify-content:flex-start;flex-wrap:wrap}
         dirty = false; busy = false; setButtons();
         if (note) setStatus(note, 'ok'); else setStatus(HELP);
         $('deleteProject').hidden = p.path === HOME.path || p.path === ALL.path;
+        showPubState(p);
         $('live').href = new URL(p.path === 'index.html' ? '' : p.path, SITE).href;
       };
       frame.hidden = false;
@@ -377,7 +393,7 @@ dialog .buttons.left{justify-content:flex-start;flex-wrap:wrap}
     swapSlot = art;
     var doc = art.ownerDocument;
     var shown = Array.from(doc.querySelectorAll('#projects article.project')).map(slotPath);
-    var choices = projects.filter(function (p) { return shown.indexOf(p.path) < 0; });
+    var choices = projects.filter(function (p) { return shown.indexOf(p.path) < 0 && !p.hidden; });
     var sel = $('swapSel'); sel.textContent = '';
     choices.forEach(function (p) { sel.appendChild(el(document, 'option', { value: p.path }, p.label)); });
     var name = (art.querySelector('h3') || {}).textContent || 'this project';
@@ -440,8 +456,9 @@ dialog .buttons.left{justify-content:flex-start;flex-wrap:wrap}
     while ((m = mre.exec(t)) && m.index < last.index) if (m.index > from) mon = MONTHS[m[1]];
     return +last[0] * 12 + mon;
   }
+  /* Previous / Next only link projects that are live on the site */
   function cardOrder(doc) {
-    return Array.from(doc.querySelectorAll('main article.pcard h3 a')).map(function (a) {
+    return Array.from(doc.querySelectorAll('main article.pcard:not([hidden]) h3 a')).map(function (a) {
       return { path: a.getAttribute('href'), label: a.textContent.trim() };
     });
   }
@@ -727,7 +744,7 @@ dialog .buttons.left{justify-content:flex-start;flex-wrap:wrap}
       sha = res.content.sha; pending = []; dirty = false;
       if (hasAll && current.path === ALL.path) {
         var order = cardOrder(parse(html));
-        if (!sameOrder(order, projects)) {
+        if (!sameOrder(order, projects.filter(function (p) { return !p.hidden; }))) {
           setStatus('Updating the Previous / Next links between projects…');
           await relinkAll(order);
         }
@@ -769,12 +786,12 @@ dialog .buttons.left{justify-content:flex-start;flex-wrap:wrap}
     }
     allText = hasAll ? listText : '';
     projects = Array.from(parse(listText).querySelectorAll(hasAll ? 'main article.pcard h3 a' : 'main article.project h3 a')).map(function (a) {
-      return { path: a.getAttribute('href'), label: a.textContent.trim() };
+      return { path: a.getAttribute('href'), label: a.textContent.trim(), hidden: a.closest('article').hasAttribute('hidden') };
     });
     pages = (hasAll ? [HOME, ALL] : [HOME]).concat(projects);
     var keep = select.value;
     select.textContent = '';
-    pages.forEach(function (p) { select.appendChild(el(document, 'option', { value: p.path }, p.label)); });
+    pages.forEach(function (p) { select.appendChild(el(document, 'option', { value: p.path }, p.label + (p.hidden ? ' (hidden)' : ''))); });
     if (pages.some(function (p) { return p.path === keep; })) select.value = keep;
   }
 
@@ -823,6 +840,7 @@ dialog .buttons.left{justify-content:flex-start;flex-wrap:wrap}
     var ul2 = el(d, 'ul'); ul2.appendChild(el(d, 'li', null, '[Skill]')); side.appendChild(ul2);
     setPager(d, 'prev', info.prev);
     setPager(d, 'next', info.next);
+    setDraftMarks(d, !!info.hidden);
     return toHtml(d);
   }
 
@@ -848,6 +866,7 @@ dialog .buttons.left{justify-content:flex-start;flex-wrap:wrap}
 
   function buildCard(d, info) {
     var art = el(d, 'article', { 'class': 'pcard' });
+    if (info.hidden) art.setAttribute('hidden', '');
     var media = el(d, 'a', { 'class': 'pcard-media', href: info.path, tabindex: '-1', 'aria-hidden': 'true' });
     media.appendChild(el(d, 'img', { src: info.homeImg, alt: '', loading: 'lazy' }));
     art.appendChild(media);
@@ -877,6 +896,72 @@ dialog .buttons.left{justify-content:flex-start;flex-wrap:wrap}
     return n;
   }
 
+  /* ---------- Hide a project from the site, or publish it ----------
+     A hidden project stays in the editor so you can keep working on it, but it is left off the
+     home page, the All projects page and the Previous / Next links, and anyone who opens its
+     address directly is sent to the All projects page. */
+  function setDraftMarks(d, hide) {
+    d.querySelectorAll('[data-draft]').forEach(function (e) { e.remove(); });
+    if (!hide) return;
+    var m = d.createElement('meta');
+    m.setAttribute('name', 'robots'); m.setAttribute('content', 'noindex'); m.setAttribute('data-draft', '');
+    var sc = d.createElement('script');
+    sc.setAttribute('data-draft', '');
+    sc.textContent = "if (location.protocol !== 'about:') location.replace('../all-projects.html');";
+    var cs = d.querySelector('meta[charset]');
+    if (cs) cs.after(m, sc); else d.head.prepend(m, sc);
+  }
+  function findProject(path) { return projects.find(function (p) { return p.path === path; }); }
+  function showPubState(p) {
+    var proj = hasAll && findProject(p.path), st = $('pubState'), btn = $('pubBtn');
+    st.hidden = btn.hidden = !proj;
+    if (!proj) return;
+    st.className = 'pub ' + (proj.hidden ? 'hidden-state' : 'live');
+    st.textContent = proj.hidden ? 'Hidden from site' : 'Live on site';
+    btn.textContent = proj.hidden ? 'Publish to site' : 'Hide from site';
+    btn.className = proj.hidden ? 'primary' : '';
+  }
+  $('pubBtn').addEventListener('click', async function () {
+    var proj = current && findProject(current.path);
+    if (!proj || busy) return;
+    if (dirty) { setStatus('Save or discard your changes on this page first.', 'err'); return; }
+    var hide = !proj.hidden;
+    if (hide && !confirm('Hide “' + proj.label + '” from your site? It stays here in the editor so you can keep working on it, and you can publish it again any time.')) return;
+    busy = true; setButtons();
+    try {
+      setStatus(hide ? 'Taking it off your All projects page…' : 'Adding it back to your All projects page…');
+      var ap = await getFile(ALL.path), d2 = parse(ap.text);
+      d2.querySelectorAll('main article.pcard').forEach(function (a) {
+        if (slotPath(a) === proj.path) { if (hide) a.setAttribute('hidden', ''); else a.removeAttribute('hidden'); }
+      });
+      var listHtml = toHtml(d2);
+      await putFile(ALL.path, listHtml, ap.sha, (hide ? 'Hide ' : 'Publish ') + proj.label + ' on All projects via site editor');
+      var idx = await getFile(HOME.path), d = parse(idx.text), changed = false;
+      d.querySelectorAll('main article.project').forEach(function (a) {
+        if (slotPath(a) === proj.path && a.hasAttribute('hidden') !== hide) {
+          if (hide) a.setAttribute('hidden', ''); else a.removeAttribute('hidden');
+          changed = true;
+        }
+      });
+      if (changed) {
+        setStatus(hide ? 'Taking it off your home page…' : 'Adding it back to your home page…');
+        await putFile(HOME.path, toHtml(d), idx.sha, (hide ? 'Hide ' : 'Publish ') + proj.label + ' on home page via site editor');
+      }
+      setStatus(hide ? 'Hiding its page…' : 'Publishing its page…');
+      var f = await getFile(proj.path), dp = parse(f.text);
+      setDraftMarks(dp, hide);
+      await putFile(proj.path, toHtml(dp), f.sha, (hide ? 'Hide ' : 'Publish ') + proj.label + ' via site editor');
+      setStatus('Updating the Previous / Next links between projects…');
+      await relinkAll(cardOrder(parse(listHtml)));
+      await refreshPages(listHtml);
+      busy = false;
+      loadPage(current, hide ? '“' + proj.label + '” is hidden. Keep editing and saving it here; click Publish to site when it’s ready.'
+                             : '“' + proj.label + '” is live on your site. The site updates in about a minute.');
+    } catch (err) {
+      busy = false; setButtons(); setStatus(errText(err), 'err');
+    }
+  });
+
   function slugify(t) {
     return t.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50) || 'project';
   }
@@ -903,7 +988,8 @@ dialog .buttons.left{justify-content:flex-start;flex-wrap:wrap}
     var first = projects[0], last = projects[projects.length - 1];
     var np = { path: path, label: title };
     var info = { title: title, path: path, dates: $('npDates').value.trim() || '[Dates]', status: $('npStatus').value,
-      summary: $('npSummary').value.trim(), nums: nums, homeImg: PLACEHOLDER, pageImg: PLACEHOLDER, prev: last, next: first };
+      summary: $('npSummary').value.trim(), nums: nums, homeImg: PLACEHOLDER, pageImg: PLACEHOLDER, prev: last, next: first,
+      hidden: hasAll && $('npHidden').checked };
 
     busy = true; setButtons(); $('npCreate').disabled = true; $('npCancel').disabled = true;
     try {
