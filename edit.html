@@ -321,7 +321,8 @@ dialog .buttons.left{justify-content:flex-start;flex-wrap:wrap}
   }
 
   function setup(doc) {
-    var sel = 'main h1, main h2, main h3, main p, main dt, main dd, main figcaption, main ul, footer h2, footer small, .actions a, a.more, a.back, .pager a';
+    /* a heading that is a link gets the link itself made editable, so letters typed at the end stay part of the link */
+    var sel = 'main h1, main h2, main h3:not(:has(> a)), main h3 > a, main p, main dt, main dd, main figcaption, main ul, footer h2, footer small, .actions a, a.more, a.back, .pager a';
     doc.querySelectorAll(sel).forEach(function (el) {
       if (el.parentElement && el.parentElement.closest('[contenteditable]')) return;
       el.setAttribute('contenteditable', 'true');
@@ -424,7 +425,7 @@ dialog .buttons.left{justify-content:flex-start;flex-wrap:wrap}
     var body = doc.createElement('div');
     var bodySrc = card.querySelector('.pcard-body') || card;
     Array.from(bodySrc.children).forEach(function (c) { body.appendChild(doc.importNode(c, true)); });
-    body.querySelectorAll('h3, p, dt, dd, ul, a.more').forEach(function (e) {
+    body.querySelectorAll('h3 > a, p, dt, dd, ul, a.more').forEach(function (e) {
       if (e.parentElement && e.parentElement.closest('[contenteditable]')) return;
       e.setAttribute('contenteditable', 'true'); e.setAttribute('spellcheck', 'true');
     });
@@ -720,7 +721,8 @@ dialog .buttons.left{justify-content:flex-start;flex-wrap:wrap}
     var a = node.querySelector('h3 a'), w2 = node.querySelector('.when');
     var sum = body ? Array.from(body.children).find(function (c) { return c.tagName === 'P' && !c.classList.contains('when'); }) : null;
     var dl = body ? body.querySelector(':scope > dl.specs') : null;
-    return { title: a ? a.textContent : null, titleEl: a, when: w2 ? w2.innerHTML : null, whenText: w2 ? w2.textContent : null, whenEl: w2,
+    var h3 = a ? a.closest('h3') : null;
+    return { title: h3 ? h3.textContent : (a ? a.textContent : null), titleEl: a, when: w2 ? w2.innerHTML : null, whenText: w2 ? w2.textContent : null, whenEl: w2,
              sum: sum ? sum.innerHTML : null, sumText: sum ? sum.textContent : null, sumEl: sum,
              specs: dl ? dl.outerHTML : null, specsText: dl ? dl.textContent : null, specsEl: dl, body: body };
   }
@@ -729,6 +731,7 @@ dialog .buttons.left{justify-content:flex-start;flex-wrap:wrap}
     var changed = false;
     if ('title' in ch && f.titleEl && norm(f.titleEl.textContent) !== norm(ch.title)) {
       f.titleEl.textContent = norm(ch.title); changed = true;
+      if (kind !== 'page' && f.titleEl.parentNode) Array.from(f.titleEl.parentNode.childNodes).forEach(function (n) { if (n !== f.titleEl) n.remove(); });
       if (kind === 'page') doc.title = norm(ch.title) + ' | Max Lasek';
     }
     if ('when' in ch && f.whenEl && norm(f.whenEl.textContent) !== norm(ch.whenText)) { f.whenEl.innerHTML = ch.when; changed = true; }
@@ -822,6 +825,14 @@ dialog .buttons.left{justify-content:flex-start;flex-wrap:wrap}
       while ((n = w.nextNode())) { if (n.nodeValue.indexOf('\u00a0') > -1) n.nodeValue = n.nodeValue.replace(/\u00a0/g, ' ').replace(/ {2,}/g, ' '); }
     });
     root.querySelectorAll('main p, main li').forEach(function (el) { if (!el.textContent.trim() && !el.querySelector('img')) el.remove(); });
+    /* repair a project name where typed letters ended up just outside its link */
+    root.querySelectorAll('main h3').forEach(function (h) {
+      var a = h.querySelector(':scope > a');
+      if (!a || h.childNodes.length === 1) return;
+      var full = norm(h.textContent);
+      Array.from(h.childNodes).forEach(function (n) { if (n !== a) n.remove(); });
+      a.textContent = full;
+    });
     return '<!DOCTYPE html>\n' + root.outerHTML + '\n';
   }
 
@@ -1229,7 +1240,7 @@ dialog .buttons.left{justify-content:flex-start;flex-wrap:wrap}
   /* ---------- Always run the newest editor ----------
      Browsers can keep an old copy of this page for a few minutes after it is updated. On start-up
      the editor compares itself with the newest copy on GitHub and reloads if it is out of date. */
-  var EDITOR_VERSION = '2026-12-01-sync';
+  var EDITOR_VERSION = '2026-12-01-titles';
   async function newerEditor() {
     try {
       var m = (await getFile('edit.html')).text.match(/var EDITOR_VERSION = '([^']+)'/);
