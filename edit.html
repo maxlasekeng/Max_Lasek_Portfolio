@@ -1226,10 +1226,28 @@ dialog .buttons.left{justify-content:flex-start;flex-wrap:wrap}
   function showSetup() {
     $('bar').hidden = true; frame.hidden = true; $('setup').hidden = false; $('token').value = ''; $('token').focus();
   }
+  /* ---------- Always run the newest editor ----------
+     Browsers can keep an old copy of this page for a few minutes after it is updated. On start-up
+     the editor compares itself with the newest copy on GitHub and reloads if it is out of date. */
+  var EDITOR_VERSION = '2026-12-01-sync';
+  async function newerEditor() {
+    try {
+      var m = (await getFile('edit.html')).text.match(/var EDITOR_VERSION = '([^']+)'/);
+      if (!m || m[1] === EDITOR_VERSION) return false;
+      if (new URLSearchParams(location.search).get('v') === m[1])
+        return 'A newer version of the editor is still being published. Wait a minute, then refresh this page before editing.';
+      setStatus('Loading the newest version of the editor…');
+      location.replace(location.pathname + '?v=' + encodeURIComponent(m[1]));
+      return true;
+    } catch (e) { return false; }
+  }
+
   async function start() {
     $('setup').hidden = true; $('bar').hidden = false;
+    var fresh = await newerEditor();
+    if (fresh === true) return;
     try { await refreshPages(); } catch (e) { setStatus(errText(e), 'err'); return; }
-    select.value = HOME.path; loadPage(HOME);
+    select.value = HOME.path; loadPage(HOME, typeof fresh === 'string' ? fresh : undefined);
   }
 
   $('connect').addEventListener('click', async function () {
