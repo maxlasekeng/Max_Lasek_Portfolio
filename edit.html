@@ -295,6 +295,7 @@ dialog .buttons.left{justify-content:flex-start;flex-wrap:wrap}
       var data = await gh(API + p.path + '?ref=' + BRANCH);
       current = p; sha = data.sha; pending = [];
       var html = fromB64(data.content);
+      loadedText = html;
       html = html.replace(/<head>/i, '<head><base href="' + new URL(dirOf(p.path), SITE).href + '" data-editor>');
       html = html.replace(/<\/head>/i, '<style data-editor>' + EDIT_CSS + '</style></head>');
       frame.onload = function () {
@@ -700,6 +701,108 @@ dialog .buttons.left{justify-content:flex-start;flex-wrap:wrap}
     setStatus('Photo cropped. Click Save changes to publish it.', 'dirty');
   });
 
+  /* ---------- Keep each project's details matching on every page ----------
+     A project's name and dates appear on its own page, on the All projects page, and on the home
+     page when it's featured. Its summary and key numbers appear on the home page and (out of
+     sight) on the All projects page. When you save a change to any of these on one page, the same
+     change is made on the other pages. Only what you changed is copied, so nothing else moves. */
+  var loadedText = '';
+  function norm(s) { return (s == null ? '' : String(s)).replace(/\s+/g, ' ').trim(); }
+  function fieldsOf(node, kind) {
+    if (!node) return null;
+    if (kind === 'page') {
+      var head = node.querySelector('.project-head');
+      if (!head) return null;
+      var h1 = head.querySelector('h1'), w = head.querySelector('.when');
+      return { title: h1 ? h1.textContent : null, titleEl: h1, when: w ? w.innerHTML : null, whenText: w ? w.textContent : null, whenEl: w };
+    }
+    var body = kind === 'card' ? node.querySelector('.pcard-body') : node.querySelector(':scope > div');
+    var a = node.querySelector('h3 a'), w2 = node.querySelector('.when');
+    var sum = body ? Array.from(body.children).find(function (c) { return c.tagName === 'P' && !c.classList.contains('when'); }) : null;
+    var dl = body ? body.querySelector(':scope > dl.specs') : null;
+    return { title: a ? a.textContent : null, titleEl: a, when: w2 ? w2.innerHTML : null, whenText: w2 ? w2.textContent : null, whenEl: w2,
+             sum: sum ? sum.innerHTML : null, sumText: sum ? sum.textContent : null, sumEl: sum,
+             specs: dl ? dl.outerHTML : null, specsText: dl ? dl.textContent : null, specsEl: dl, body: body };
+  }
+  function applyTo(f, ch, kind, doc) {
+    if (!f) return false;
+    var changed = false;
+    if ('title' in ch && f.titleEl && norm(f.titleEl.textContent) !== norm(ch.title)) {
+      f.titleEl.textContent = norm(ch.title); changed = true;
+      if (kind === 'page') doc.title = norm(ch.title) + ' | Max Lasek';
+    }
+    if ('when' in ch && f.whenEl && norm(f.whenEl.textContent) !== norm(ch.whenText)) { f.whenEl.innerHTML = ch.when; changed = true; }
+    if (kind === 'page' || !f.body) return changed;
+    var more = f.body.querySelector(':scope > a.more');
+    if ('sum' in ch && norm(f.sumText) !== norm(ch.sumText)) {
+      if (f.sumEl && ch.sum == null) f.sumEl.remove();
+      else if (f.sumEl) f.sumEl.innerHTML = ch.sum;
+      else if (ch.sum != null) { var p = doc.createElement('p'); p.innerHTML = ch.sum; if (f.whenEl) f.whenEl.after(p); else f.body.insertBefore(p, more); f.sumEl = p; }
+      changed = true;
+    }
+    if ('specs' in ch && norm(f.specsText) !== norm(ch.specsText)) {
+      if (f.specsEl) f.specsEl.remove();
+      if (ch.specs != null) {
+        var tmp = doc.createElement('div'); tmp.innerHTML = ch.specs;
+        var dl = tmp.firstElementChild;
+        if (more) f.body.insertBefore(dl, more); else f.body.appendChild(dl);
+      }
+      changed = true;
+    }
+    return changed;
+  }
+  /* Compare the page as it was loaded with what was just saved, and copy each change elsewhere.
+     Returns true when another page was changed. */
+  async function syncFrom(oldText, newText) {
+    if (!hasAll || !oldText) return false;
+    var kind = current.path === HOME.path ? 'row' : current.path === ALL.path ? 'card' : (findProject(current.path) ? 'page' : null);
+    if (!kind) return false;
+    function collect(doc) {
+      var m = {};
+      if (kind === 'page') m[current.path] = fieldsOf(doc, 'page');
+      else doc.querySelectorAll(kind === 'row' ? 'main article.project' : 'main article.pcard').forEach(function (a) { m[slotPath(a)] = fieldsOf(a, kind); });
+      return m;
+    }
+    var om = collect(parse(oldText)), nm = collect(parse(newText)), changes = {};
+    Object.keys(nm).forEach(function (path) {
+      var o = om[path], n = nm[path], ch = {};
+      if (!o || !n) return;
+      if (norm(o.title) !== norm(n.title)) ch.title = n.title;
+      if (norm(o.whenText) !== norm(n.whenText)) { ch.when = n.when; ch.whenText = n.whenText; }
+      if (kind !== 'page') {
+        if (norm(o.sumText) !== norm(n.sumText)) { ch.sum = n.sum; ch.sumText = n.sumText; }
+        if (norm(o.specsText) !== norm(n.specsText)) { ch.specs = n.specs; ch.specsText = n.specsText; }
+      }
+      if (Object.keys(ch).length) changes[path] = ch;
+    });
+    var paths = Object.keys(changes);
+    if (!paths.length) return false;
+    var any = false;
+    if (kind !== 'card') {
+      var ap = await getFile(ALL.path), d2 = parse(ap.text), c2 = false;
+      d2.querySelectorAll('main article.pcard').forEach(function (a) { var ch = changes[slotPath(a)]; if (ch && applyTo(fieldsOf(a, 'card'), ch, 'card', d2)) c2 = true; });
+      if (c2) { sortGrid(d2); await putFile(ALL.path, toHtml(d2), ap.sha, 'Match project details on All projects via site editor'); any = true; }
+    }
+    if (kind !== 'row') {
+      var idx = await getFile(HOME.path), d = parse(idx.text), c1 = false;
+      d.querySelectorAll('main article.project').forEach(function (a) { var ch = changes[slotPath(a)]; if (ch && applyTo(fieldsOf(a, 'row'), ch, 'row', d)) c1 = true; });
+      if (c1) { await putFile(HOME.path, toHtml(d), idx.sha, 'Match project details on home page via site editor'); any = true; }
+    }
+    if (kind !== 'page') {
+      for (var i = 0; i < paths.length; i++) {
+        var ch = changes[paths[i]], pch = {};
+        if ('title' in ch) pch.title = ch.title;
+        if ('when' in ch) { pch.when = ch.when; pch.whenText = ch.whenText; }
+        if (!Object.keys(pch).length) continue;
+        var f;
+        try { f = await getFile(paths[i]); } catch (e) { if (e.status === 404) continue; throw e; }
+        var dp = parse(f.text);
+        if (applyTo(fieldsOf(dp, 'page'), pch, 'page', dp)) { await putFile(paths[i], toHtml(dp), f.sha, 'Match project details via site editor'); any = true; }
+      }
+    }
+    return any;
+  }
+
   /* ---------- Saving ---------- */
   function serialize(doc) {
     var root = doc.documentElement.cloneNode(true);
@@ -734,6 +837,8 @@ dialog .buttons.left{justify-content:flex-start;flex-wrap:wrap}
         fresh[new URL(todo[i].path, SITE).href] = 'data:image/jpeg;base64,' + todo[i].b64;
       }
       var resorted = hasAll && current.path === ALL.path && sortGrid(frame.contentDocument);
+      var pageH1 = current.path !== HOME.path && current.path !== ALL.path && frame.contentDocument.querySelector('.project-head h1');
+      if (pageH1) frame.contentDocument.title = norm(pageH1.textContent) + ' | Max Lasek';
       setStatus('Saving ' + current.label + '…');
       var html = serialize(frame.contentDocument);
       var res = await gh(API + current.path, { method: 'PUT', body: {
@@ -742,6 +847,9 @@ dialog .buttons.left{justify-content:flex-start;flex-wrap:wrap}
         sha: sha, branch: BRANCH
       } });
       sha = res.content.sha; pending = []; dirty = false;
+      var before = loadedText; loadedText = html;
+      setStatus('Updating this project on your other pages…');
+      var synced = await syncFrom(before, html);
       if (hasAll && current.path === ALL.path) {
         var order = cardOrder(parse(html));
         if (!sameOrder(order, projects.filter(function (p) { return !p.hidden; }))) {
@@ -750,7 +858,22 @@ dialog .buttons.left{justify-content:flex-start;flex-wrap:wrap}
         }
         await refreshPages(html);
       } else if (!hasAll && current.path === HOME.path) refreshPages(html);
-      setStatus(resorted ? 'Saved, and your projects were re-sorted by start date. The live site updates in about a minute.' : 'Saved. The live site updates in about a minute.', 'ok');
+      if (synced) {
+        var allNow = (await getFile(ALL.path)).text;
+        setStatus('Updating the Previous / Next links between projects…');
+        await relinkAll(cardOrder(parse(allNow)));
+        await refreshPages(allNow);
+        /* if the links on this very page changed, reload it so the next save doesn't undo them */
+        var meta = await gh(API + current.path + '?ref=' + BRANCH);
+        if (meta.sha !== sha) {
+          busy = false;
+          loadPage(current, 'Saved, and your other pages were updated to match. The live site updates in about a minute.');
+          return;
+        }
+      }
+      setStatus(synced ? 'Saved, and your other pages were updated to match. The live site updates in about a minute.'
+        : resorted ? 'Saved, and your projects were re-sorted by start date. The live site updates in about a minute.'
+        : 'Saved. The live site updates in about a minute.', 'ok');
     } catch (e) {
       setStatus(errText(e), 'err');
     }
