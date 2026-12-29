@@ -119,7 +119,7 @@ dialog .buttons.left{justify-content:flex-start;flex-wrap:wrap}
     <input id="npTitle" maxlength="80" placeholder="e.g. Differential Wrist" required>
     <div class="row">
       <div><label for="npDates">Dates</label><input id="npDates" maxlength="60" placeholder="e.g. Jan 2026 to present"></div>
-      <div><label for="npStatus">Status</label><select id="npStatus"><option>In progress</option><option>Complete</option></select></div>
+      <div><label for="npStatus">Status</label><select id="npStatus"><option>In progress</option><option>Complete</option><option>On hold</option><option>Planned</option></select></div>
     </div>
     <label for="npSummary">Summary (one or two sentences)</label>
     <textarea id="npSummary" rows="3" maxlength="500" placeholder="What it is and what it has to do."></textarea>
@@ -227,7 +227,10 @@ dialog .buttons.left{justify-content:flex-start;flex-wrap:wrap}
     'article.pcard[hidden]{display:flex!important;opacity:.5;outline:2px dashed #f2b90f;outline-offset:4px}' +
     'article.project[hidden]{display:grid!important;opacity:.5;outline:2px dashed #f2b90f;outline-offset:8px}' +
     'article[hidden]::after{content:"Hidden from site";position:absolute;top:.6rem;left:.6rem;z-index:4;font:700 13px/1 Arial,sans-serif;padding:.4rem .6rem;border-radius:3px;background:#f2b90f;color:#132238}' +
-    'article.pcard{position:relative}';
+    'article.pcard{position:relative}' +
+    'span.status[data-ed-status]{display:none!important}' +
+    'select[data-ed-statussel]{margin-left:.6rem;font:600 13px/1.2 Arial,sans-serif;padding:.15rem .3rem;border:1.5px solid #f2b90f;border-radius:3px;background:#132238;color:#fff;cursor:pointer;vertical-align:middle}';
+  var STATUSES = ['In progress', 'Complete', 'On hold', 'Planned'];
 
   var $ = function (id) { return document.getElementById(id); };
   var frame = $('frame'), picker = $('picker'), select = $('page');
@@ -328,6 +331,7 @@ dialog .buttons.left{justify-content:flex-start;flex-wrap:wrap}
       el.setAttribute('contenteditable', 'true');
       el.setAttribute('spellcheck', 'true');
     });
+    doc.querySelectorAll('main .when > span.status').forEach(function (sp) { addStatusPicker(doc, sp); });
     if (current && current.path === HOME.path && hasAll) {
       doc.querySelectorAll('#projects article.project').forEach(function (a) { addSwapButton(doc, a); });
     }
@@ -345,10 +349,20 @@ dialog .buttons.left{justify-content:flex-start;flex-wrap:wrap}
       if (e.target.closest && e.target.closest('a')) e.preventDefault();
     }, true);
 
-    doc.addEventListener('input', markDirty);
+    doc.addEventListener('input', function (e) { if (e.target.matches && e.target.matches('select[data-ed-statussel]')) return; markDirty(); });
+    doc.addEventListener('change', function (e) {
+      var sel = e.target;
+      if (!(sel.matches && sel.matches('select[data-ed-statussel]'))) return;
+      var sp = sel.previousElementSibling;
+      if (!sp || !sp.matches('span.status')) return;
+      sp.textContent = sel.value;
+      sp.classList.toggle('active', sel.value === 'In progress');
+      markDirty();
+    });
 
     doc.addEventListener('keydown', function (e) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); return; }
+      if (e.target.tagName === 'SELECT') return;
       var ed = e.target.closest && e.target.closest('[contenteditable]');
       if (!ed) return;
       if (e.key === 'Enter') {
@@ -376,6 +390,21 @@ dialog .buttons.left{justify-content:flex-start;flex-wrap:wrap}
       var text = (e.clipboardData.getData('text/plain') || '').replace(/\s*\n\s*/g, ' ');
       doc.execCommand('insertText', false, text);
     });
+  }
+
+  /* ---------- Project status: a dropdown next to the dates ---------- */
+  function addStatusPicker(doc, sp) {
+    if (sp.nextElementSibling && sp.nextElementSibling.matches('select[data-ed-statussel]')) return;
+    var now = norm(sp.textContent);
+    sp.setAttribute('data-ed-status', '');
+    sp.setAttribute('contenteditable', 'false');
+    var sel = doc.createElement('select');
+    sel.setAttribute('data-editor', ''); sel.setAttribute('data-ed-statussel', ''); sel.setAttribute('contenteditable', 'false');
+    sel.setAttribute('title', 'Choose this project\u2019s status');
+    var list = STATUSES.indexOf(now) < 0 && now ? [now].concat(STATUSES) : STATUSES;
+    list.forEach(function (t) { var o = doc.createElement('option'); o.textContent = t; o.value = t; sel.appendChild(o); });
+    sel.value = now || STATUSES[0];
+    sp.after(sel);
   }
 
   /* ---------- Featured projects: swap a slot ---------- */
@@ -430,6 +459,7 @@ dialog .buttons.left{justify-content:flex-start;flex-wrap:wrap}
       e.setAttribute('contenteditable', 'true'); e.setAttribute('spellcheck', 'true');
     });
     row.appendChild(body);
+    body.querySelectorAll('.when > span.status').forEach(function (sp) { addStatusPicker(doc, sp); });
     addSwapButton(doc, row);
     art.replaceWith(row);
     $('swapDlg').close();
@@ -811,6 +841,7 @@ dialog .buttons.left{justify-content:flex-start;flex-wrap:wrap}
     var root = doc.documentElement.cloneNode(true);
     root.querySelectorAll('[data-editor]').forEach(function (el) { el.remove(); });
     root.querySelectorAll('[contenteditable]').forEach(function (el) { el.removeAttribute('contenteditable'); el.removeAttribute('spellcheck'); });
+    root.querySelectorAll('[data-ed-status]').forEach(function (el) { el.removeAttribute('data-ed-status'); });
     root.querySelectorAll('img[data-ed-img]').forEach(function (img) {
       img.removeAttribute('data-ed-img'); img.removeAttribute('title');
       var n = img.getAttribute('data-new-src');
@@ -1240,7 +1271,7 @@ dialog .buttons.left{justify-content:flex-start;flex-wrap:wrap}
   /* ---------- Always run the newest editor ----------
      Browsers can keep an old copy of this page for a few minutes after it is updated. On start-up
      the editor compares itself with the newest copy on GitHub and reloads if it is out of date. */
-  var EDITOR_VERSION = '2026-12-01-titles';
+  var EDITOR_VERSION = '2026-12-29-status';
   async function newerEditor() {
     try {
       var m = (await getFile('edit.html')).text.match(/var EDITOR_VERSION = '([^']+)'/);
